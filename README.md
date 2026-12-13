@@ -11,7 +11,7 @@ A fully containerized data pipeline that ingests real-time cryptocurrency trades
 
 ## Dashboard Preview
 
-![Rill Real-Time Dashboard](photo_2026-12-13_15-55-52.jpg)
+![Rill Real-Time Dashboard](image.jpg)
 
 ## Tech Stack
 
