@@ -1,5 +1,12 @@
 # Real-Time Crypto ETL Pipeline (WhiteBIT → ClickHouse → DBT -> Rill)
 
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white&style=for-the-badge)
+![Kafka](https://img.shields.io/badge/Kafka-231F20?logo=apachekafka&logoColor=white&style=for-the-badge)
+![ClickHouse](https://img.shields.io/badge/ClickHouse-FFCC01?logo=clickhouse&logoColor=black&style=for-the-badge)
+![dbt](https://img.shields.io/badge/dbt-FF694B?logo=dbt&logoColor=white&style=for-the-badge)
+![Rill](https://img.shields.io/badge/Rill-5B5BD6?logo=rilldata&logoColor=white&style=for-the-badge)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white&style=for-the-badge)
+
 A fully containerized data pipeline that ingests real-time cryptocurrency trades from the WhiteBIT WebSocket API (BTC USDT), streams them through Kafka, stores them in ClickHouse, transforms them with dbt, and visualizes them in Rill.
 
 ## Tech Stack
@@ -44,13 +51,13 @@ graph TD
 
 ## How to run
 ```bash
-git clone git@github.com:YuryNitochkin/Whitebit_BTC_USDT_ETL_Realtime.git
-cd Whitebit_BTC_USDT_ETL_Realtime
+git clone git@github.com:YuryNitochkin/realtime-crypto-etl-kafka-clickhouse-dbt.git
+cd realtime-crypto-etl-kafka-clickhouse-dbt
 chmod +x start.sh
 ./start.sh
 ```
 
-## The script waits for the first trades to arrive in ClickHouse and prints the dashboard link:
+The script waits for the first trades to arrive in ClickHouse and prints the dashboard link:
 
 ```http://localhost:9009/explore/parse_trades_metrics```
 
