@@ -3,7 +3,7 @@ set -e
 
 INTERVAL="${DBT_RUN_INTERVAL:-60}"
 
-echo "[dbt-loop] старт, интервал ${INTERVAL}s"
+echo "[dbt-loop] start, interval ${INTERVAL}s"
 
 while true; do
     echo "[dbt-loop] $(date -u +%FT%TZ) launching dbt run"
@@ -12,6 +12,6 @@ while true; do
     else
         echo "[dbt-loop] dbt run FAILED (continue the loop)"
     fi
-    echo "[dbt-loop] сплю ${INTERVAL}s"
+    echo "[dbt-loop] sleep ${INTERVAL}s"
     sleep "$INTERVAL"
 done

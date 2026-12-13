@@ -1,18 +1,28 @@
 import json
+import logging
 import os
 import signal
+import time
 from confluent_kafka import Consumer, KafkaError
 import clickhouse_connect
 from clickhouse_connect.driver.client import Client
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 KAFKA_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9094")
 TOPIC = "raw-data"
+BATCH_SIZE = int(os.getenv("CH_BATCH_SIZE", "100"))
+FLUSH_INTERVAL_SEC = float(os.getenv("CH_FLUSH_INTERVAL", "2.0"))
 
 running = True
 
+
 def get_clickhouse_client() -> Client:
-    """Creates Clickhouse client from enviroment variables."""
+    """Creates ClickHouse client from environment variables."""
     return clickhouse_connect.get_client(
         host=os.getenv("CLICKHOUSE_HOST", "localhost"),
         port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
@@ -21,10 +31,10 @@ def get_clickhouse_client() -> Client:
         database=os.getenv("CLICKHOUSE_DATABASE", "analytics"),
     )
 
+
 def init_db() -> Client:
-    """Creates table and returns client"""
+    """Creates raw table if not exists and returns client."""
     client = get_clickhouse_client()
-    
     client.command("""
         CREATE TABLE IF NOT EXISTS analytics.raw_trades
         (
@@ -33,15 +43,15 @@ def init_db() -> Client:
         )
         ENGINE = MergeTree()
         ORDER BY ingested_at
+        TTL ingested_at + INTERVAL 7 DAY
         SETTINGS index_granularity = 8192;
     """)
-    
     return client
 
 
 def shutdown(signum, frame):
     global running
-    print("The ending signal was received, stopping...")
+    logger.info("Shutdown signal received, stopping gracefully...")
     running = False
 
 
@@ -49,49 +59,71 @@ signal.signal(signal.SIGINT, shutdown)
 signal.signal(signal.SIGTERM, shutdown)
 
 
+def flush_batch(chclient: Client, consumer: Consumer, batch: list[list[str]]) -> bool:
+    """Inserts accumulated batch into ClickHouse and commits Kafka offsets."""
+    if not batch:
+        return True
+    try:
+        chclient.insert(
+            "analytics.raw_trades",
+            batch,
+            column_names=["payload"],
+        )
+        consumer.commit(asynchronous=False)
+        logger.info("Flushed %d messages to raw_trades and committed offsets.", len(batch))
+        return True
+    except Exception as e:
+        logger.error("Failed to insert batch into ClickHouse: %s", e)
+        return False
+
+
 def main():
-    print(f"Connecting to KAFKA: {KAFKA_SERVERS}")
+    logger.info("Connecting to Kafka: %s", KAFKA_SERVERS)
     consumer = Consumer({
         "bootstrap.servers": KAFKA_SERVERS,
-        "group.id": "duckdb-consumer",
+        "group.id": "clickhouse-trades-consumer",
         "auto.offset.reset": "earliest",
-        "enable.auto.commit": True,
+        "enable.auto.commit": False,
     })
     consumer.subscribe([TOPIC])
 
     chclient = init_db()
+    batch: list[list[str]] = []
+    last_flush = time.monotonic()
 
-    print("Starting to read messages...")
+    logger.info("Starting to consume messages (batch_size=%d, flush_sec=%.1f)...", BATCH_SIZE, FLUSH_INTERVAL_SEC)
     while running:
-        msg = consumer.poll(timeout=1.0)
-        if msg is None:
-            continue
-        if msg.error():
-            if msg.error().code() == KafkaError._PARTITION_EOF:
-                continue
-            print(f"Error of Kafka: {msg.error()}")
-            continue
+        msg = consumer.poll(timeout=0.5)
 
-        try:
-            raw = msg.value().decode("utf-8")
-            data = json.loads(raw)
+        if msg is not None:
+            if msg.error():
+                if msg.error().code() != KafkaError._PARTITION_EOF:
+                    logger.error("Kafka error: %s", msg.error())
+            else:
+                try:
+                    raw = msg.value().decode("utf-8")
+                    data = json.loads(raw)
+                    if data.get("method") == "trades_update":
+                        batch.append([raw])
+                except Exception as e:
+                    logger.warning("Skipping malformed message: %s", e)
 
-            if data.get("method") != "trades_update":
-                continue
+        now = time.monotonic()
+        if len(batch) >= BATCH_SIZE or (batch and (now - last_flush) >= FLUSH_INTERVAL_SEC):
+            if flush_batch(chclient, consumer, batch):
+                batch.clear()
+                last_flush = now
+            else:
+                time.sleep(1.0)
 
-            chclient.insert(
-                            "analytics.raw_trades",
-                            [[raw]], 
-                            column_names=["payload"]
-                        )
-            print("One message was written to raw_trades")
-        except Exception as e:
-            print(f"Error of message processing: {e}")
+    # Final flush on graceful shutdown
+    if batch:
+        flush_batch(chclient, consumer, batch)
 
-    print("Closing the connection...")
+    logger.info("Closing connections...")
     consumer.close()
     chclient.close()
-    print("Done.")
+    logger.info("Done.")
 
 
 if __name__ == "__main__":

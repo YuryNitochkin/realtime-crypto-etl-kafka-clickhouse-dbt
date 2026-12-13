@@ -9,6 +9,10 @@
 
 A fully containerized data pipeline that ingests real-time cryptocurrency trades from the WhiteBIT WebSocket API (BTC USDT), streams them through Kafka, stores them in ClickHouse, transforms them with dbt, and visualizes them in Rill.
 
+## Dashboard Preview
+
+![Rill Real-Time Dashboard](photo_2026-12-13_15-55-52.jpg)
+
 ## Tech Stack
 
 - **Ingestion:** Python, Apache Kafka (KRaft)

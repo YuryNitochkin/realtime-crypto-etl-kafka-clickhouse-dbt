@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -e
 
 # Colors
 GREEN='\033[0;32m'
@@ -17,11 +18,23 @@ if ! command -v docker &> /dev/null; then
     exit 1
 fi
 
-# 2. Start docker compose in the background
-echo -e "\n${YELLOW}[1/3] Building and starting containers...${NC}"
-docker compose up -d > /dev/null 2>&1 &
+# 2. Ensure .env file exists (create with default local credentials if missing)
+if [ ! -f .env ]; then
+    echo -e "${YELLOW}Creating default .env file...${NC}"
+    cat << 'EOF' > .env
+CLICKHOUSE_HOST=clickhouse
+CLICKHOUSE_PORT=8123
+CLICKHOUSE_USER=dbt_user
+CLICKHOUSE_PASSWORD=dbt_pass
+CLICKHOUSE_DATABASE=analytics
+EOF
+fi
 
-# 3. Wait for ClickHouse to be healthy AND parse_trades table to have data
+# 3. Build and start docker compose
+echo -e "\n${YELLOW}[1/3] Building and starting containers...${NC}"
+docker compose up -d --build
+
+# 4. Wait for ClickHouse to be healthy AND parse_trades table to have data
 spinner=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
 spin_idx=0
 MAX_WAIT=600
@@ -44,13 +57,13 @@ done
 
 echo -e "\n${GREEN}✔ Data received!${NC}"
 
-# 4. Force Rill to re-read metrics view
+# 5. Force Rill to re-read metrics view
 echo -e "${YELLOW}[3/3] Forcing Rill to refresh metrics view...${NC}"
 docker exec rill-data rill project refresh --metrics-view parse_trades_metrics --local > /dev/null 2>&1 || true
 sleep 1m
 echo -e "${GREEN}✔ Metrics view refreshed!${NC}"
 
-# 5. Link
+# 6. Link
 LINK="http://localhost:9009/explore/parse_trades_metrics"
 
 echo -e "\n${GREEN}====================================================${NC}"
